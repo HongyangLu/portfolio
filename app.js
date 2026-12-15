@@ -36,7 +36,7 @@ const soundControl = document.querySelector('.sound-control');
 const soundToggle = document.getElementById('sound-toggle');
 const soundPanel = document.getElementById('sound-panel');
 const volume = document.getElementById('music-volume');
-music.volume = .35;
+music.volume = .1;
 let musicContext, musicGain, musicSource, musicLoading;
 let musicPlaying = false;
 let musicHasStarted = false;
@@ -235,17 +235,87 @@ contactDialog.addEventListener('close',resetCardDrag);
 
 const lab = document.getElementById('experiments');
 const labViewer = lab.querySelector('.lab-viewer');
+const labPreview = labViewer.querySelector('img');
+const labPreviewScroll = labViewer.querySelector('.lab-viewer-scroll');
+const labZoomIn = labViewer.querySelector('[data-lab-zoom="in"]');
+const labZoomOut = labViewer.querySelector('[data-lab-zoom="out"]');
+let labZoom = 100;
+let labPreviewTrigger;
+
+function setLabZoom(percent) {
+  const { scrollLeft, scrollTop, clientWidth, clientHeight, scrollWidth, scrollHeight } = labPreviewScroll;
+  const centerX = (scrollLeft + clientWidth / 2) / Math.max(1, scrollWidth);
+  const centerY = (scrollTop + clientHeight / 2) / Math.max(1, scrollHeight);
+  labZoom = Math.min(400, Math.max(50, percent));
+  labPreviewScroll.style.setProperty('--lab-zoom', labZoom / 100);
+  labZoomIn.disabled = labZoom === 400;
+  labZoomOut.disabled = labZoom === 50;
+  labPreviewScroll.scrollLeft = labZoom <= 100 ? 0 : centerX * labPreviewScroll.scrollWidth - clientWidth / 2;
+  labPreviewScroll.scrollTop = labZoom <= 100 ? 0 : centerY * labPreviewScroll.scrollHeight - clientHeight / 2;
+}
+
+function closeLabPreview() {
+  labViewer.hidden = true;
+  if (lab.open) labPreviewTrigger?.focus();
+}
+
 lab.querySelectorAll('[data-lab-image]').forEach(screen => screen.addEventListener('click', () => {
-  labViewer.querySelector('img').src = screen.dataset.labImage;
+  labPreviewTrigger = screen;
+  labPreview.alt = screen.querySelector('img').alt;
+  labPreview.src = screen.dataset.labImage;
   labViewer.hidden = false;
-  labViewer.querySelector('button').focus();
+  setLabZoom(100);
+  labViewer.querySelector('.lab-back').focus();
 }));
-lab.querySelector('.lab-back').addEventListener('click', () => { labViewer.hidden = true; });
-lab.addEventListener('close', () => { labViewer.hidden = true; });
-lab.addEventListener('cancel', event => { if (!labViewer.hidden) { event.preventDefault(); labViewer.hidden = true; } });
+labZoomIn.addEventListener('click', () => setLabZoom(labZoom + 25));
+labZoomOut.addEventListener('click', () => setLabZoom(labZoom - 25));
+labPreviewScroll.addEventListener('wheel', event => {
+  if (!event.deltaY) return;
+  event.preventDefault();
+  const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? labPreviewScroll.clientHeight : 1;
+  const delta = Math.max(-120, Math.min(120, event.deltaY * unit));
+  setLabZoom(Math.round(labZoom * Math.exp(-delta / 500)));
+}, { passive: false });
+
+labPreview.addEventListener('load', () => {
+  labPreview.style.setProperty('--lab-image-ratio', labPreview.naturalWidth / labPreview.naturalHeight);
+});
+labPreview.draggable = false;
+let labPan;
+labPreview.addEventListener('pointerdown', event => {
+  if (event.pointerType !== 'mouse' || event.button !== 0 || labZoom <= 100) return;
+  event.preventDefault();
+  labPan = {
+    pointerId: event.pointerId,
+    x: event.clientX,
+    y: event.clientY,
+    left: labPreviewScroll.scrollLeft,
+    top: labPreviewScroll.scrollTop,
+  };
+  labPreview.setPointerCapture(event.pointerId);
+  labPreviewScroll.classList.add('is-panning');
+});
+labPreview.addEventListener('pointermove', event => {
+  if (labPan?.pointerId !== event.pointerId) return;
+  labPreviewScroll.scrollLeft = labPan.left + labPan.x - event.clientX;
+  labPreviewScroll.scrollTop = labPan.top + labPan.y - event.clientY;
+});
+labPreview.addEventListener('lostpointercapture', () => {
+  labPan = undefined;
+  labPreviewScroll.classList.remove('is-panning');
+});
+
+labViewer.querySelector('.lab-back').addEventListener('click', closeLabPreview);
+lab.addEventListener('close', closeLabPreview);
+lab.addEventListener('cancel', event => {
+  if (labViewer.hidden) return;
+  event.preventDefault();
+  closeLabPreview();
+});
 
 lab.querySelectorAll('[data-lab-section]').forEach(button=>button.addEventListener('click',()=>{
  const value=button.dataset.labSection;
+ labViewer.hidden = true;
  lab.querySelectorAll('[data-lab-panel]').forEach(panel=>panel.hidden=panel.dataset.labPanel!==value);
  lab.querySelectorAll('[data-lab-section]').forEach(item=>{const active=item===button;item.classList.toggle('is-selected',active);if(active)item.setAttribute('aria-current','page');else item.removeAttribute('aria-current');});
  lab.querySelector('.lab-content').scrollTop=0;
@@ -399,7 +469,7 @@ document.querySelectorAll('.other-project').forEach(detail=>{const track=detail.
 (()=>{
  const watched=new WeakSet();
  function indicator(host){host.classList.add('loading-host');const box=document.createElement('div');box.className='media-loading';box.setAttribute('role','status');box.innerHTML='<span class="ios-spinner" aria-hidden="true">'+Array.from({length:12},(_,i)=>'<i style="--i:'+i+'"></i>').join('')+'</span><span class="loading-message">正在加载…</span><button type="button" hidden>重试</button>';host.append(box);return box;}
- function watchImage(img){if(watched.has(img))return;watched.add(img);let host=img.closest('.book-slide,.lab-card');if(!host){if(!img.closest('.lab-document-pages,.resume-pages,.lab-viewer'))return;host=document.createElement('div');host.className='document-image-host';img.before(host);host.append(img);}const box=indicator(host),message=box.querySelector('.loading-message'),retry=box.querySelector('button');function update(){box.hidden=img.complete&&img.naturalWidth>0;}img.addEventListener('load',update);img.addEventListener('error',()=>{box.hidden=false;box.classList.add('load-failed');message.textContent='图片未能加载';retry.hidden=false;});retry.addEventListener('click',e=>{e.stopPropagation();box.classList.remove('load-failed');message.textContent='正在加载…';retry.hidden=true;const src=img.src;img.removeAttribute('src');img.src=src;});update();}
+ function watchImage(img){if(watched.has(img))return;watched.add(img);let host=img.closest('.book-slide,.lab-card,.lab-viewer-canvas');if(!host){if(!img.closest('.lab-document-pages,.resume-pages,.lab-viewer'))return;host=document.createElement('div');host.className='document-image-host';img.before(host);host.append(img);}const box=indicator(host),message=box.querySelector('.loading-message'),retry=box.querySelector('button');function update(){box.hidden=img.complete&&img.naturalWidth>0;}img.addEventListener('load',update);img.addEventListener('error',()=>{box.hidden=false;box.classList.add('load-failed');message.textContent='图片未能加载';retry.hidden=false;});retry.addEventListener('click',e=>{e.stopPropagation();box.classList.remove('load-failed');message.textContent='正在加载…';retry.hidden=true;const src=img.src;img.removeAttribute('src');img.src=src;});update();}
  function watchVideo(video){if(watched.has(video))return;watched.add(video);const host=video.parentElement,box=indicator(host),message=box.querySelector('.loading-message'),retry=box.querySelector('button');const show=()=>{if(!video.error){box.hidden=false;box.classList.remove('load-failed');message.textContent='正在加载…';retry.hidden=true;}};['loadstart','waiting','stalled'].forEach(e=>video.addEventListener(e,show));['canplay','playing','loadeddata'].forEach(e=>video.addEventListener(e,()=>box.hidden=true));video.addEventListener('error',()=>{box.hidden=false;box.classList.add('load-failed');message.textContent='视频未能加载，请重试';retry.hidden=false;});retry.addEventListener('click',()=>{show();video.load();video.play().catch(()=>{});});box.hidden=video.readyState>=2;}
  function scan(){document.querySelectorAll('dialog img').forEach(watchImage);document.querySelectorAll('#work video').forEach(watchVideo);}
  scan();
